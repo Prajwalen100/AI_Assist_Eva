@@ -23,7 +23,11 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     plan: starter
-    region: oregon
+    # Co-located with the Supabase project, which is in AWS eu-central-1.
+    # Every evaluation makes many round trips to Postgres, so putting the
+    # API on another continent from its database is paid for on each one.
+    # Change both services together if the database ever moves.
+    region: frankfurt
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -85,7 +89,7 @@ services:
     dockerfilePath: ./frontend/Dockerfile
     dockerContext: .
     plan: starter
-    region: oregon
+    region: frankfurt
     healthCheckPath: /login
     autoDeploy: true
     envVars:
