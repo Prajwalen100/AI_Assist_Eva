@@ -1,0 +1,147 @@
+# Continuous integration.
+#
+# The job that matters most is `image`: it builds the deployment image from a
+# clean checkout and boots it. A missing file that happens to exist on a
+# developer's disk - the exact failure that shipped a broken image once, when
+# an unanchored .gitignore rule excluded backend/app/services/storage/ - shows
+# up here instead of in production.
+#
+# No secrets are needed. The backend suite sets APP_ENV=test with in-memory
+# SQLite in conftest.py and deselects every live-provider test.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# A newer push to the same branch makes an in-flight run obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 3.9 is pinned to match the deployment image: two runtime pins are the
+      # last releases supporting it, so testing on a newer interpreter would
+      # not be testing what ships.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run tests
+        working-directory: backend
+        run: pytest -q
+
+  frontend:
+    name: Frontend type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type-check
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      # Catches a build break before the image job spends time on it.
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  migrations:
+    name: Supabase migrations up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Check generated migrations match the canonical set
+        run: python backend/scripts/build_supabase_migrations.py --check
+
+  image:
+    name: Build image and smoke-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the combined image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          # Loaded into the local daemon so the next step can run it. Not
+          # pushed anywhere: Render builds its own image from this Dockerfile.
+          load: true
+          tags: evalu:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Boot the container
+        run: |
+          docker run -d --name smoke -p 10000:10000 \
+            -e PORT=10000 \
+            -e APP_ENV=development \
+            -e SECRET_KEY=ci-smoke-only-not-a-real-secret-0123456789 \
+            -e DATABASE_URL='sqlite+pysqlite:///:memory:' \
+            -e STORAGE_PROVIDER=local \
+            evalu:ci
+
+      # /health is served by Next and answered by FastAPI, so a 200 proves
+      # both processes started AND that the proxy between them works.
+      - name: Wait for /health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:10000/health > /tmp/health.json 2>/dev/null; then
+              echo "healthy after ${i}s"; cat /tmp/health.json; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::/health never returned 200"
+          exit 1
+
+      - name: Check the UI renders
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:10000/login)
+          echo "GET /login -> $code"
+          [ "$code" = "200" ] || { echo "::error::/login returned $code"; exit 1; }
+
+      # Runs even when a step above failed, which is when it is worth reading.
+      - name: Container logs
+        if: always()
+        run: docker logs smoke 2>&1 | tail -80
+
+      - name: Stop the container
+        if: always()
+        run: docker rm -f smoke || true
