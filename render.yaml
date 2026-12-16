@@ -20,7 +20,11 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    plan: starter
+    # Free tier: 512 MB RAM, 0.1 CPU, and it spins down after 15 minutes
+    # idle, so the next visitor waits out a cold start. Move to `starter`
+    # once there is a payment method on the account - the container runs
+    # Next, uvicorn and opencv together and 0.1 CPU is thin for that.
+    plan: free
     # Co-located with the Supabase project, which is in AWS eu-central-1.
     # Every evaluation makes many round trips to Postgres, so putting the
     # app on another continent from its database is paid for on each one.
