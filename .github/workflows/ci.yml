@@ -25,7 +25,12 @@ concurrency:
 jobs:
   backend:
     name: Backend tests
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest. `latest` is Ubuntu 24.04, which ships no
+    # Python 3.9 build for setup-python to install - 3.9 is end-of-life.
+    # The backend pins 3.9 on purpose (two runtime dependencies have no
+    # newer release that supports it), so the runner moves instead of the
+    # interpreter: testing on 3.11 would not be testing what ships.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -79,7 +84,8 @@ jobs:
 
   migrations:
     name: Supabase migrations up to date
-    runs-on: ubuntu-latest
+    # 22.04 for the same reason as the backend job: Python 3.9.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
