@@ -1,45 +1,24 @@
-# Python
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-*.egg-info/
-.coverage
-htmlcov/
-
-# Node
+# Dependencies
 node_modules/
-.next/
-out/
-dist/
-*.tsbuildinfo
 
-# Env & secrets
+# Secrets. Never committed: a key in a repository is a key you have to rotate.
 .env
 .env.local
-.env.*.local
 *.pem
 *.key
 
-# Local storage / artifacts
-# Anchored with a leading slash. A bare `storage/` matches a directory of
-# that name at ANY depth, which silently excluded the Python package
-# backend/app/services/storage/ and shipped an image that could not import
-# its own storage backends.
-/storage/
-!/storage/.gitkeep
-/backend/storage/
-# The development SQLite database the test suite and `make api` fall back to.
-# Real deployments use PostgreSQL; this file is scratch.
-*.db
-*.db-journal
-*.sqlite3
-tmp/
+# Local artifacts
 *.log
-
-# OS / editor
 .DS_Store
 .idea/
 .vscode/
+
+# A local database snapshot, not source.
+product-demo/assets/*.db
+product-demo/assets/*.db.*
+
+# Demo recording workspace (large media, generated)
+product-demo/frames/
+product-demo/recordings/
+product-demo/audio/
+product-demo/*.mp4

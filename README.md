@@ -1,158 +1,189 @@
-# Hindi Examination Evaluation Platform
+# Evalu
 
-AI-assisted evaluation of **Hindi handwritten examination answer sheets** for
-colleges and universities, covering **Sociology and Psychology**.
+AI-assisted evaluation of **handwritten examination answer sheets** — Hindi,
+English or both at once.
 
-A college sets up an examination, uploads scanned answer sheets, has them
-transcribed and marked with AI assistance, and then has a teacher review,
-adjust and approve every mark before any student sees anything.
+A teacher uploads a question paper and a student's script, the AI transcribes
+and marks each answer against its question, and the teacher checks, changes and
+approves every mark before it counts.
 
-> **The AI proposes. The teacher decides. Nothing reaches a student without a
-> human approving it.** There is no code path by which a model publishes a
-> result.
-
-![Side-by-side review](docs/screenshots/08-review-sidebyside.png)
-
----
-
-## What it does
-
-| Phase | Capability |
-|---|---|
-| Setup | college → department → subject → examination → question paper → answer key → question-wise rubrics → teacher review → approval |
-| Intake | individual and bulk upload (PDF/JPG/JPEG/PNG), page ordering, size and type validation, duplicate detection by checksum, roll-number mapping |
-| OCR | pluggable Hindi handwriting recognition; original scan never modified; manual transcription always available |
-| Evaluation | per-question, criterion-by-criterion, against the teacher-approved rubric, with cited evidence |
-| Quality control | three levels — AI evaluation, a **selective** independent AI check, and teacher approval |
-| Review | side-by-side original scan and transcription, editable criterion marks, evidence that scrolls the scan to the right region |
-| Results | per-student PDF marksheets, per-examination Excel export, publication gated on full approval |
-| Operations | token and estimated-cost accounting, background jobs, immutable audit log |
-
-**For teaching staff only.** One kind of account - a teacher (professor) -
-which can do everything the workflow needs. There are no student, coordinator
-or administrator logins. Data is isolated per college at the service layer and
-again by PostgreSQL Row Level Security, and no account can cross colleges.
+> **The AI proposes. The teacher decides.** There is no code path by which a
+> model publishes a result.
 
 ## Stack
 
 | | |
 |---|---|
-| Backend | Python 3.9, FastAPI, Pydantic v2, SQLAlchemy 2.0 (sync), Celery |
-| Database | PostgreSQL 15+ — 21 tables, UUID keys, JSONB rubrics, RLS |
-| Queue | Redis |
-| AI | **DeepSeek** (`deepseek-v4-pro` text, `deepseek-flash` vision) behind a provider interface; Anthropic selectable |
-| OCR | provider interface with five implementations, including an honest `unconfigured` |
-| Frontend | Next.js 16 App Router, React 19, TypeScript, Tailwind 4 |
-| Storage | local filesystem, S3-compatible, or Supabase |
+| Runtime | Node 20+, one process — API and UI on one origin |
+| Server | Hono, ~1 100 lines of application code |
+| Database | Supabase Postgres — 6 tables, UUID keys, row level security |
+| AI | DeepSeek — `deepseek-v4-pro` marks the text, `deepseek-flash` reads the handwriting |
+| Files | Supabase Storage (private bucket) |
+| UI | Plain ES modules and one stylesheet. **No framework, no bundler, no build step.** |
+| Dependencies | 5 in production (`hono`, `@hono/node-server`, `postgres`, `zod`, `mupdf`) |
 
-## Quick start
+Idles at about 78 MB of RSS — around 130 MB while it is rasterising pages, and
+back down afterwards — and starts in well under a second. That is why the free
+512 MB instance in [render.yaml](render.yaml) is enough.
 
-```bash
-make setup          # venv, dependencies, npm install, .env from .env.example
-$EDITOR .env        # DATABASE_URL at minimum
-make migrate
-make seed-demo      # demo college, users and examination — development only
-```
-
-Then, in separate terminals:
+## Run it
 
 ```bash
-make api            # http://127.0.0.1:8000  — /docs for Swagger
-make worker
-make frontend       # http://127.0.0.1:3000
+npm install
+cp .env.example .env && $EDITOR .env     # DATABASE_URL and SECRET_KEY at minimum
+npm run schema                           # create the six tables in Supabase
+npm run seed -- "Your College" you@college.edu "a-long-password"
+npm start                                # http://localhost:8080
 ```
 
-Or with Docker:
+`npm run dev` is the same thing with `--watch`.
 
-```bash
-cp .env.example .env && $EDITOR .env   # POSTGRES_PASSWORD, SECRET_KEY
-make build && make up
+### It runs with no AI credential
+
+With `DEEPSEEK_API_KEY` unset the application starts, warns in the console and
+in the UI, and marks nothing. **No ungraded answer is recorded as a zero.**
+Every other screen works. An honest "not configured" beats a fabricated grade.
+
+## Who may sign in
+
+Two ways in: an email and password, or Google. Either can also make the
+account — the sign-in card carries a *Create an account* side, and Google
+makes one on first arrival — and both land in the same `users` table, so
+someone who signs up with a password and later uses Google with the same
+address gets the same account, not a second one.
+
+Google goes through Supabase Auth, so the Google client ID and secret live in
+the Supabase dashboard and never in this repo; add the site's own URL to
+Supabase → Authentication → URL Configuration → Redirect URLs, or the browser
+comes back to the wrong place.
+
+`SIGNUP_DOMAIN` decides who gets an account made for them the first time they
+arrive:
+
+| value         | who gets in                                           |
+| ------------- | ----------------------------------------------------- |
+| unset         | nobody new; only addresses already in `users`          |
+| `*`           | anyone with an address Google has verified             |
+| `example.edu` | only that domain's staff                               |
+
+`SIGNUP_COLLEGE_CODE` decides what they join. Set to a college code, everyone
+lands in that one workspace and shares its history. Left empty, each person
+gets a workspace of their own — which is what open sign-up needs, because two
+strangers should never be able to read each other's students' scripts.
+
+The account is created by `register_user` in [db/signup.sql](db/signup.sql)
+rather than by the application: it has to run before any tenant is known, so
+there is nothing for the row-level-security policies to compare against yet,
+and the workspace and its first user have to appear together or not at all.
+`npm run schema` applies it.
+
+Everything a teacher does is saved server-side as it happens — the run, every
+question and answer, every mark, every amendment, the approval, and an
+`audit_log` row for each — scoped to their workspace. Nothing lives in the
+browser but the session token, so signing in anywhere brings the whole
+history with it.
+
+Not yet done: **the address on a password sign-up is never verified.** Until
+it is, someone can register an address they do not own, and the real owner
+arriving later through Google would land in that account. Fine for a trial,
+not for a deployment with real students in it.
+
+## Deploy
+
+**Shared hosting (MilesWeb, or any cPanel host with Node):** see
+[docs/DEPLOY-MILESWEB.md](docs/DEPLOY-MILESWEB.md). Point *Setup Node.js App*
+at `app.js`, add the environment variables in the panel, press Run NPM
+Install. Nothing compiles — every dependency is JavaScript or WebAssembly, so
+there is no build toolchain to be missing on a host you do not control.
+
+**Render:** New → Blueprint → pick this repo. The blueprint declares one web
+service and prompts for four secrets: `DATABASE_URL`, `SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `DEEPSEEK_API_KEY`.
+
+**Anywhere else:** `npm ci --omit=dev && npm start`. There is no build
+artefact and no second process to supervise. A `.env` beside `package.json`
+is read at boot if the host has no way to set variables, and anything already
+in the environment wins over it.
+
+Behind a reverse proxy that terminates TLS — which is every shared host — set
+`PUBLIC_URL` to the address browsers use. Without it the Google sign-in
+redirect is built from what the socket says, which is `http://` and sometimes
+`127.0.0.1`.
+
+**Connect to Postgres as `evalu_app`, not as `postgres`.** The `postgres` role
+carries `BYPASSRLS`, and with it every tenancy policy in
+[db/schema.sql](db/schema.sql) is inert. The schema creates the restricted role
+and grants it exactly what it needs; set its password in the Supabase
+dashboard under Database → Roles.
+
+## How it works
+
+```
+web/                         the UI, served as written
+ ├── index.html              one page
+ ├── app.css                 one stylesheet, driven by custom properties
+ └── js/
+     ├── dom.js              ~40 lines, in place of a framework
+     ├── api.js              the only place the browser talks to the API
+     ├── app.js              shell, session, hash routing
+     └── views/              login · evaluate · results · history
+
+src/
+ ├── server.js               static files + API on one port
+ ├── routes.js               nine endpoints, the whole product
+ ├── runner.js               the run: extract, then grade, one step at a time
+ ├── deepseek.js             the only module that sees the credential
+ ├── prompts.js              what the model is told, and the prompt versions
+ ├── schemas.js              what its reply has to satisfy to become a mark
+ ├── calibration.js          learning this examiner's standard from corrections
+ ├── results.js              one shape for a result, used by every screen
+ ├── pdf.js                  pages to images, in WebAssembly (no native build)
+ ├── storage.js              Supabase Storage over REST
+ ├── db.js                   the pool, and the tenancy boundary
+ ├── auth.js                 scrypt passwords and signed sessions, no deps
+ └── config.js               every environment variable, checked at boot
 ```
 
-On Supabase: `supabase db push` applies the ten migrations in
-[supabase/migrations/](supabase/migrations/), then connect as the restricted
-role the migrations create — **not** as `postgres`, which bypasses RLS. See
-[12 — Supabase](docs/12-SUPABASE.md).
+### A run is stepped, not streamed
 
-Demo logins (password `ChangeMe-Demo-123`), all teachers:
-`sociology.teacher@`, `psychology.teacher@`, `hod.sociology@` and
-`new.lecturer@` (the last has no publishing rights, to show the one
-capability that still varies) — all `@demo-college.example`.
+A 58-page booklet is half an hour of model time. As a single request it would
+hold a connection open with nothing to show and lose everything to a timeout, so
+the work is cut into units — one batch of three pages, or one question — and
+the browser asks for the next one. Each call is seconds, the progress bar is
+real, and because a run's position lives in the database rather than in a
+process, an interrupted run resumes from the page it had reached.
 
-### It runs with no AI credentials
+### Nothing is overwritten
 
-With no `DEEPSEEK_API_KEY` and `OCR_PROVIDER=unconfigured`, the application
-starts, warns clearly, and tells you so in the UI and in every API error. No
-answer is graded, and **no ungraded answer is treated as a zero**. Teachers
-transcribe and mark by hand; every other feature works. That is the state the
-screenshots were taken in.
+A teacher's amendment writes a **new** evaluation row pointing at the one it
+supersedes, so "what did the AI say before the teacher changed it?" is always
+answerable. A unique index enforces one current mark per question, so the rule
+is the database's, not a convention.
 
-## Documentation
+### It learns this examiner's standard
 
-| | |
-|---|---|
-| [00 — Repository audit](docs/00-AUDIT.md) | what was found, and the decisions taken |
-| [01 — Architecture](docs/01-ARCHITECTURE.md) | layers, request paths, multi-tenancy, roles |
-| [02 — Database](docs/02-DATABASE.md) | ER diagram, the 21 tables, RLS, migrations |
-| [03 — API](docs/03-API.md) | all 65 endpoints, error codes, conventions |
-| [04 — AI integration](docs/04-AI-INTEGRATION.md) | the provider contract, DeepSeek specifics, cost accounting |
-| [05 — OCR integration](docs/05-OCR-INTEGRATION.md) | the provider contract, the pipeline, confidence |
-| [06 — Prompts](docs/06-PROMPTS.md) | system prompts, versioning, the output contract |
-| [07 — Environment](docs/07-ENVIRONMENT.md) | every variable, startup validation, secret handling |
-| [08 — Deployment](docs/08-DEPLOYMENT.md) | local, Docker, production checklist |
-| [09 — Testing](docs/09-TESTING.md) | the report, the AI behaviour matrix, what is not covered |
-| [10 — Known limitations](docs/10-LIMITATIONS.md) | **read this before production** |
-| [11 — Workflow](docs/11-WORKFLOW.md) | the complete flow, with screenshots of every screen |
-| [12 — Supabase](docs/12-SUPABASE.md) | **deploying on Supabase**, and the one mistake that disables RLS |
-| [12 — E2E test plan](docs/12-E2E-TEST-PLAN.md) | how to test a running stack end to end, and what counts as a pass |
+Nothing is fine-tuned — no weights change and the provider offers no training
+API. What happens is narrower and real: every corrected mark is a labelled
+example of how this teacher marks, and the recent ones are summarised into the
+grading prompt for the next paper. The screen reports whether agreement has
+actually improved, including when it has not: a loop nobody can check is a loop
+that can quietly get worse.
 
-## Testing
+### Tenancy is enforced twice
 
-```bash
-make test        # 198 passed, 13 skipped — mocked providers, spends nothing
-make test-live   # the 3 opt-in real-provider tests — COSTS MONEY
-make test-rls    # 10 RLS tests, against a scratch PostgreSQL
-make lint        # frontend type-check
-```
+Every row carries `college_id`, every query filters on it, and row level
+security compares it against a setting the application applies per
+transaction. A query that forgets its `WHERE` clause returns nothing rather
+than another college's students. The two mistakes are independent, so both
+guards are kept.
 
-The suite never contacts a vendor. The live tests are skipped unless
-`RUN_LIVE_AI_TESTS=1` and a credential is present; the RLS tests unless
-`RLS_TEST_DATABASE_URL` points at a PostgreSQL database.
+## Limitations
 
-## Design decisions worth knowing
-
-**No vendor name appears outside its provider module.** Evaluation goes
-through `LLMProvider`, OCR through `OCRProvider`. Switching providers is an
-environment variable.
-
-**Model output is never trusted.** Pydantic checks the shape; a second pass
-re-checks the arithmetic against the rubric that was actually sent. A
-response that disagrees with the rubric is rejected, recorded with its errors,
-and handed to a teacher — it does not become a mark.
-
-**The two QC scores are never averaged.** A disagreement is shown to the
-teacher with both figures and the reason. Splitting the difference hides the
-disagreement instead of resolving it.
-
-**OCR uncertainty never costs a student marks.** It flags the answer and is
-recorded on the evaluation. The evaluation prompt is told the confidence and
-told not to penalise for it.
-
-**History is append-only.** Re-evaluating or overriding writes a new row and
-supersedes the old one. Nothing is overwritten — not evaluations, not rubrics,
-not the original scan.
-
-**Costs are estimates and say so**, with the pricing date, the peak/off-peak
-band, and the provider whose invoice to reconcile against.
-
-## Before you trust a mark
-
-No AI mark produced by this system has been compared against a teacher's, and
-no real Hindi handwritten sheet has been transcribed by a configured OCR
-provider. Both are unverified. [10 — Known limitations](docs/10-LIMITATIONS.md)
-lists this and everything else of the kind, and
-[09 — Testing](docs/09-TESTING.md) sets out how to run the benchmark.
-
-## Licence
-
-Not yet specified.
+- **One script per run.** Batch intake across a cohort is not in this build.
+- **No rubric authoring.** The model derives the expected points from the
+  question itself. That is weaker than marking against teacher-approved
+  criteria, which is why every grade quotes the words that earned it and why
+  nothing counts until a human approves it.
+- **Up to 60 pages per upload**, refused rather than silently truncated.
+- **Transcription quality sets the ceiling.** Poor handwriting lowers the
+  model's confidence and flags the answer; it never lowers the mark by itself.

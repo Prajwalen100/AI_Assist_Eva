@@ -20,15 +20,19 @@ import { fileURLToPath } from "url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const REC = join(ROOT, "recordings");
-const CAP = join(ROOT, "motion-graphics", "captions");
-const SHOTS = join(ROOT, "frames", "shots");
-const AUDIO = join(ROOT, "audio");
+/* Two cuts from the same material:
+     full  2:47 — room to read a sentence per feature
+     fast  1:30 — same feature list, one line per shot        (--fast) */
+const FAST = process.argv.includes("--fast");
+const CAP = join(ROOT, "motion-graphics", FAST ? "captions-fast" : "captions");
+const SHOTS = join(ROOT, "frames", FAST ? "shots-fast" : "shots");
+const AUDIO = join(ROOT, "audio", ...(FAST ? ["fast"] : []));
 const BIN = "/private/tmp/claude-501/-Users-prajwalgulhane-Desktop-Ai-Assist-Evaluation/53857545-5bc7-4003-bd12-e9fa87e77643/scratchpad/ffbin/node_modules";
 const FFMPEG = process.env.FFMPEG_BIN ?? join(BIN, "ffmpeg-static", "ffmpeg");
 const FFPROBE = process.env.FFPROBE_BIN ?? join(BIN, "ffprobe-static", "bin", "darwin", "arm64", "ffprobe");
 
 const FPS = 30;
-const XF = 0.45;              // cross-fade length between shots
+const XF = FAST ? 0.30 : 0.45;   // cross-fade length between shots
 const PY = "/Users/prajwalgulhane/Desktop/Ai Assist Evaluation/.venv/bin/python";
 
 for (const d of [SHOTS, AUDIO]) mkdirSync(d, { recursive: true });
@@ -126,6 +130,82 @@ const EDIT = [
   { id: "s29-workflow", src: "mg-workflow.mp4" },
   { id: "s30-closing",  src: "mg-closing.mp4" },
 ];
+
+/* =======================================================================
+   The 1:30 cut.
+
+   Same thirty-odd features, same real footage, nothing dropped — the time
+   comes out of the motion graphics (which carry no product information)
+   and out of the dwell on each screen. Chapter cards fall from 3.0s to
+   1.3s; the problem scene is split so the three costs and the turn can be
+   trimmed at different rates instead of uniformly sped up into
+   illegibility.
+   ======================================================================= */
+const EDIT_FAST = [
+  { id: "f01-intro",    src: "mg-intro.mp4", in: 0.4, out: 9.4, speed: 1.5 },
+  { id: "f02-problem",  src: "mg-problem.mp4", in: 0.0, out: 6.2, speed: 1.48 },
+  { id: "f03-turn",     src: "mg-problem.mp4", in: 11.8, out: 17.2, speed: 1.64 },
+
+  { id: "f04-landing",  src: "01-landing.webm", in: 1.0, out: 14.0, speed: 1.53,
+    caps: [["landing-hero", 0.15, 1.95], ["landing-why", 2.2, 1.9],
+           ["landing-diff", 4.3, 2.0], ["landing-how", 6.5, 1.9]] },
+
+  { id: "f05-t1",       src: "mg-t1.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f06-login",    src: "02-login.webm", in: 1.0, out: 7.2, speed: 1.94,
+    caps: [["login-form", 0.2, 2.6]] },
+
+  { id: "f07-t2",       src: "mg-t2.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f08-mode",     src: "03-upload.webm", in: 1.0, out: 5.6, speed: 1.64,
+    caps: [["upload-mode", 0.15, 2.3]] },
+  { id: "f09-drop",     src: "03-upload.webm", in: 5.6, out: 8.5, speed: 1.21,
+    caps: [["upload-drop", 0.15, 1.95]] },
+  { id: "f10-title",    src: "03-upload.webm", in: 8.5, out: 12.9, speed: 1.83,
+    caps: [["upload-title", 0.15, 1.95]] },
+
+  { id: "f11-t3",       src: "mg-t3.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f12-extract",  src: "05-workflow-approve.webm", in: 5.4, out: 11.2, speed: 1.81,
+    caps: [["run-extract", 0.15, 2.7]] },
+  { id: "f13-grade",    src: "05-workflow-approve.webm", in: 11.2, out: 51.5, speed: 14.4,
+    caps: [["run-grade", 0.1, 2.5]] },
+
+  { id: "f14-t4",       src: "mg-t4.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f15-result",   src: "05-workflow-approve.webm", in: 53.3, out: 56.7, speed: 1.21,
+    push: 1.04, caps: [["run-result", 0.15, 2.4]] },
+  { id: "f16-evidence", src: "05-workflow-approve.webm", in: 56.7, out: 59.0, speed: 0.82,
+    caps: [["evidence-open", 0.15, 2.4]] },
+  { id: "f17-quote",    src: "05-workflow-approve.webm", in: 58.2, out: 59.2, speed: 0.42,
+    push: 1.06, caps: [["evidence-quote", 0.12, 2.0]] },
+
+  { id: "f18-t5",       src: "mg-t5.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f19-hindi",    src: "05-workflow-approve.webm", in: 59.2, out: 62.4, speed: 1.14,
+    caps: [["bilingual", 0.15, 2.4]] },
+
+  { id: "f20-t6",       src: "mg-t6.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f21-amend",    src: "05-workflow-approve.webm", in: 62.4, out: 66.3, speed: 1.22,
+    caps: [["amend-click", 0.15, 2.8]] },
+  { id: "f22-saved",    src: "05-workflow-approve.webm", in: 66.1, out: 68.1, speed: 0.77,
+    push: 1.04, caps: [["amend-saved", 0.15, 2.2]] },
+
+  { id: "f23-t7",       src: "mg-t7.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f24-approve",  src: "05-workflow-approve.webm", in: 70.5, out: 73.2, speed: 0.79,
+    caps: [["approve-gate", 0.15, 3.0]] },
+
+  { id: "f25-t8",       src: "mg-t8.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f26-hist",     src: "06-history.webm", in: 1.0, out: 5.1, speed: 1.46,
+    caps: [["history-list", 0.15, 2.4]] },
+  { id: "f27-past",     src: "06-history.webm", in: 6.0, out: 9.2, speed: 1.23,
+    push: 1.04, caps: [["history-open", 0.15, 2.2]] },
+
+  { id: "f28-t9",       src: "mg-t9.mp4", in: 0.1, out: 2.9, speed: 2.15 },
+  { id: "f29-mobile",   src: "06-mobile.webm", in: 0.8, out: 9.2, speed: 1.87, phone: true,
+    caps: [["mobile", 0.2, 3.6]] },
+
+  { id: "f30-workflow", src: "mg-workflow.mp4", in: 0.3, out: 16.8, speed: 1.83 },
+  { id: "f31-closing",  src: "mg-closing.mp4", in: 0.0, out: 17.0, speed: 1.70 },
+];
+
+/** The table this run is cutting from. */
+const CUT = FAST ? EDIT_FAST : EDIT;
 
 /* --------------------------------------------------------------- stage 1 */
 
@@ -225,7 +305,7 @@ function buildShot(shot) {
 
 /** One xfade chain. Returns the timeline start of each shot, for the SFX. */
 function buildReel() {
-  const files = EDIT.map((s) => join(SHOTS, `${s.id}.mp4`));
+  const files = CUT.map((s) => join(SHOTS, `${s.id}.mp4`));
   const durs = files.map(probe);
 
   const args = [];
@@ -242,7 +322,7 @@ function buildReel() {
     const offset = cursor - XF;
     starts.push(offset);
     // A dissolve between two UI shots; a slide where a chapter card lands.
-    const kind = EDIT[i].src.startsWith("mg-") ? "fade" : "fade";
+    const kind = CUT[i].src.startsWith("mg-") ? "fade" : "fade";
     chain.push(`[${last}][n${i}]xfade=transition=${kind}:duration=${XF}:offset=${offset.toFixed(4)}[x${i}]`);
     last = `x${i}`;
     cursor = offset + XF + durs[i] - XF;
@@ -261,7 +341,7 @@ function buildReel() {
   const total = probe(out);
   console.log(`  reel  ${total.toFixed(2)}s`);
   writeFileSync(join(SHOTS, "timeline.json"),
-    JSON.stringify({ total, starts, durs, ids: EDIT.map((s) => s.id) }, null, 2));
+    JSON.stringify({ total, starts, durs, ids: CUT.map((s) => s.id) }, null, 2));
   return { total, starts };
 }
 
@@ -274,14 +354,27 @@ function buildReel() {
  */
 function buildAudio(total, starts) {
   const at = (id, offset) => {
-    const i = EDIT.findIndex((s) => s.id === id);
+    const i = CUT.findIndex((s) => s.id === id);
     return i < 0 ? null : starts[i] + offset;
   };
 
   execFileSync(PY, [join(HERE, "score.py"), total.toFixed(2), AUDIO], { stdio: "inherit" });
 
   // [sfx file, timeline seconds, gain]
-  const cues = [
+  const cues = (FAST ? [
+    ["sfx-click.wav",   at("f06-login", 0.8),    0.5],
+    ["sfx-click.wav",   at("f06-login", 2.4),    0.6],
+    ["sfx-click.wav",   at("f08-mode", 0.7),     0.5],
+    ["sfx-upload.wav",  at("f09-drop", 1.1),     0.75],
+    ["sfx-click.wav",   at("f12-extract", 0.1),  0.55],
+    ["sfx-done.wav",    at("f15-result", 0.1),   0.6],
+    ["sfx-click.wav",   at("f16-evidence", 0.15), 0.45],
+    ["sfx-click.wav",   at("f19-hindi", 0.2),    0.45],
+    ["sfx-click.wav",   at("f21-amend", 0.4),    0.45],
+    ["sfx-upload.wav",  at("f22-saved", 0.2),    0.5],
+    ["sfx-approve.wav", at("f24-approve", 1.5),  0.9],
+    ["sfx-whoosh.wav",  at("f30-workflow", 0),   0.5],
+  ] : [
     ["sfx-click.wav",   at("s05-login", 1.2),   0.5],
     ["sfx-click.wav",   at("s05-login", 2.9),   0.5],
     ["sfx-click.wav",   at("s05-login", 5.2),   0.6],
@@ -295,7 +388,7 @@ function buildAudio(total, starts) {
     ["sfx-upload.wav",  at("s21-saved", 0.3),   0.5],
     ["sfx-approve.wav", at("s23-approve", 1.9), 0.9],
     ["sfx-whoosh.wav",  at("s29-workflow", 0),  0.5],
-  ].filter(([, t]) => t !== null && t >= 0 && t < total - 0.5);
+  ]).filter(([, t]) => t !== null && t >= 0 && t < total - 0.5);
 
   const args = ["-i", join(AUDIO, "score.wav")];
   for (const [f] of cues) args.push("-i", join(AUDIO, f));
@@ -325,7 +418,7 @@ function buildAudio(total, starts) {
 /* --------------------------------------------------------------- stage 4 */
 
 function buildFinal() {
-  const out = join(ROOT, "final-product-demo.mp4");
+  const out = join(ROOT, FAST ? "final-product-demo-90s.mp4" : "final-product-demo.mp4");
   ff([
     "-i", join(SHOTS, "reel.mp4"),
     "-i", join(AUDIO, "mix.wav"),
@@ -345,13 +438,13 @@ function buildFinal() {
 
 /* ------------------------------------------------------------------ main */
 
-const stage = process.argv[2] ?? "all";
+const stage = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "all";
 
 if (stage === "shots" || stage === "all") {
   console.log("\n── shots");
   // `shots s14-result s28-mobile` rebuilds just those, for iterating.
-  const only = process.argv.slice(3);
-  for (const s of EDIT) {
+  const only = process.argv.slice(3).filter((a) => !a.startsWith("--"));
+  for (const s of CUT) {
     if (only.length && !only.includes(s.id)) continue;
     buildShot(s);
   }

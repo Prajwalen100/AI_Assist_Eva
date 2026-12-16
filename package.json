@@ -1,0 +1,25 @@
+{
+  "name": "evalu",
+  "version": "2.0.0",
+  "private": true,
+  "description": "AI-assisted evaluation of handwritten examination answer sheets. One Node process: API + UI.",
+  "type": "module",
+  "main": "app.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "schema": "node src/schema.js",
+    "seed": "node src/seed.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3",
+    "mupdf": "^1.28.6",
+    "postgres": "^3.4.7",
+    "zod": "^4.6.7"
+  }
+}
