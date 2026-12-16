@@ -24,8 +24,13 @@ dist/
 *.key
 
 # Local storage / artifacts
-storage/
-!storage/.gitkeep
+# Anchored with a leading slash. A bare `storage/` matches a directory of
+# that name at ANY depth, which silently excluded the Python package
+# backend/app/services/storage/ and shipped an image that could not import
+# its own storage backends.
+/storage/
+!/storage/.gitkeep
+/backend/storage/
 # The development SQLite database the test suite and `make api` fall back to.
 # Real deployments use PostgreSQL; this file is scratch.
 *.db
