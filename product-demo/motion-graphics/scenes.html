@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Evalu — motion graphics</title>
+<style>
+  /* The product's own faces, taken from the app's build output so the film
+     and the UI are set in the same type. */
+  @font-face { font-family: Poppins; font-weight: 700; src: url(fonts/poppins-700.woff2) format("woff2"); font-display: block; }
+  @font-face { font-family: Poppins; font-weight: 600; src: url(fonts/poppins-600.woff2) format("woff2"); font-display: block; }
+  @font-face { font-family: Poppins; font-weight: 500; src: url(fonts/poppins-500.woff2) format("woff2"); font-display: block; }
+  @font-face { font-family: Inter;   font-weight: 100 900; src: url(fonts/inter.woff2) format("woff2"); font-display: block; }
+
+  :root {
+    /* Lifted verbatim from frontend/src/app/globals.css. */
+    --ink-900: #1b2b4d;
+    --ink-950: #111c33;
+    --ink-400: #6f8dc8;
+    --ink-300: #a1b7df;
+    --brand-200: #c4d0ff;
+    --brand-300: #9db0ff;
+    --brand-400: #7288fb;
+    --brand-500: #4c6cf5;
+    --canvas:   #f6f8fd;
+    --deep:     #0a1226;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--deep); }
+  body {
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    color: #fff; -webkit-font-smoothing: antialiased;
+  }
+
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+  #bg { position: absolute; inset: 0; }
+  #fx { position: absolute; inset: 0; }        /* particles + light, canvas */
+  #layers { position: absolute; inset: 0; }
+
+  .scene { position: absolute; inset: 0; display: none; }
+  .scene.on { display: block; }
+
+  .center {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center;
+  }
+
+  .display { font-family: Poppins; font-weight: 700; letter-spacing: -0.025em; line-height: 1.04; }
+  .kicker {
+    font-family: Inter; font-weight: 600; font-size: 22px;
+    letter-spacing: 0.22em; text-transform: uppercase; color: var(--brand-300);
+  }
+  .sub { font-family: Inter; font-weight: 400; color: rgba(255,255,255,.66); }
+
+  .grad {
+    background: linear-gradient(100deg, #ffffff 8%, var(--brand-300) 52%, var(--brand-500) 96%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+
+  /* A vignette keeps the eye centre-frame and hides the canvas edges. */
+  #vignette {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 78% 68% at 50% 46%, transparent 42%, rgba(4,8,20,.72) 100%);
+  }
+  #grain {
+    position: absolute; inset: 0; pointer-events: none; opacity: .055;
+    background-image: var(--grain);
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <canvas id="fx" width="1920" height="1080"></canvas>
+  <div id="layers"></div>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+</div>
+
+<script>
+/* =========================================================================
+   A deterministic film.
+
+   Nothing here animates on its own. Every visual property is a pure
+   function of `t` seconds, and the renderer calls seek(t) before grabbing
+   each frame. That is what makes the output frame-exact and reproducible:
+   a dropped frame during capture cannot smear the motion, because there is
+   no wall clock involved.
+   ========================================================================= */
+
+/* ----------------------------------------------------------- easing */
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+/** Normalised progress of [from, to] at time t. */
+const span = (t, from, to) => clamp((t - from) / (to - from));
+const outCubic  = (x) => 1 - Math.pow(1 - x, 3);
+const outQuint  = (x) => 1 - Math.pow(1 - x, 5);
+const inOutCubic = (x) => (x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2);
+const outBack = (x) => { const c = 1.70158, c3 = c + 1; return 1 + c3*Math.pow(x-1,3) + c*Math.pow(x-1,2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+/** Fade up then down: 0 before `a`, 1 across the hold, 0 after `d`. */
+const band = (t, a, b, c, d) => clamp(Math.min(span(t,a,b), 1 - span(t,c,d)));
+
+/* ------------------------------------------------- deterministic noise */
+function rand(seed) { // mulberry32
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let x = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
+    return ((x ^ x >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------------------------------------------------------- the logo */
+/**
+ * The app's own mark, inlined from frontend/src/components/Logo.tsx.
+ * `draw` is the stroke-dash progress of the tick, 0..1.
+ */
+function logoSVG({ size = 150, draw = 1, spark = 1 }) {
+  const dash = 40;
+  return `
+  <svg viewBox="0 0 40 40" width="${size}" height="${size}" style="overflow:visible">
+    <defs>
+      <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%"  stop-color="#7288fb"/>
+        <stop offset="100%" stop-color="#3650e8"/>
+      </linearGradient>
+      <filter id="lglow" x="-80%" y="-80%" width="260%" height="260%">
+        <feGaussianBlur stdDeviation="1.1" result="b"/>
+        <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+    </defs>
+    <g filter="url(#lglow)">
+      <rect width="40" height="40" rx="11" fill="url(#lg)"/>
+      <path d="M23 10h-8a2.5 2.5 0 0 0-2.5 2.5v15A2.5 2.5 0 0 0 15 30h10a2.5 2.5 0 0 0 2.5-2.5V14.5z"
+            fill="rgba(255,255,255,0.22)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M23 10v4.5h4.5" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+      <path d="m16.5 21.5 2.6 2.6 5-5.4" stroke="#fff" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" fill="none"
+            stroke-dasharray="${dash}" stroke-dashoffset="${dash * (1 - draw)}"/>
+      <g opacity="${spark}" transform="translate(31 9) scale(${0.6 + 0.4 * spark}) translate(-31 -9)">
+        <circle cx="31" cy="9" r="3.4" fill="#111c33"/>
+        <path d="M31 6.4v5.2M28.4 9h5.2" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>
+      </g>
+    </g>
+  </svg>`;
+}
+
+/* ------------------------------------------------------- background */
+/**
+ * Two drifting aurora blobs over deep navy — the dark-mode cousin of the
+ * `.aurora` field the app paints behind its glass panels.
+ */
+function paintBackground(t, opts = {}) {
+  const drift = opts.drift ?? 1;
+  const a = t * 0.055 * drift;
+  const x1 = 56 + Math.sin(a * 1.7) * 13;
+  const y1 = 22 + Math.cos(a * 1.3) * 11;
+  const x2 = 26 + Math.cos(a * 1.1) * 15;
+  const y2 = 84 + Math.sin(a * 1.9) * 10;
+  const pulse = 0.5 + 0.12 * Math.sin(t * 0.7);
+  bg.style.background = `
+    radial-gradient(60rem 48rem at ${x1}% ${y1}%, rgba(76,108,245,${0.42 * (pulse + .5)}), transparent 62%),
+    radial-gradient(52rem 46rem at ${x2}% ${y2}%, rgba(114,136,251,${0.26 * (pulse + .5)}), transparent 64%),
+    radial-gradient(70rem 60rem at 86% 94%, rgba(27,43,77,.75), transparent 70%),
+    linear-gradient(170deg, #0a1226 0%, #111c33 52%, #0a1226 100%)`;
+}
+
+/* ------------------------------------------------- particles + sweep */
+const ctx = fx.getContext("2d");
+const PARTICLES = (() => {
+  const r = rand(20261216), out = [];
+  for (let i = 0; i < 150; i += 1) {
+    out.push({
+      x: r(), y: r(),
+      z: 0.25 + r() * 0.75,          // depth → size, speed, opacity
+      drift: 0.4 + r() * 1.5,
+      phase: r() * Math.PI * 2,
+      amp: 10 + r() * 46,
+    });
+  }
+  return out;
+})();
+
+function paintFX(t, opts = {}) {
+  const alpha = opts.particles ?? 1;
+  ctx.clearRect(0, 0, 1920, 1080);
+  if (alpha > 0.001) {
+    for (const p of PARTICLES) {
+      // Rises slowly and wraps; horizontal sway keeps it from looking like rain.
+      const y = (p.y - t * 0.011 * p.drift) % 1;
+      const yy = (y < 0 ? y + 1 : y) * 1080;
+      const xx = p.x * 1920 + Math.sin(t * 0.33 * p.drift + p.phase) * p.amp;
+      const r = p.z * 2.6;
+      const o = alpha * p.z * (0.16 + 0.14 * Math.sin(t * 0.9 + p.phase));
+      if (o <= 0) continue;
+      const g = ctx.createRadialGradient(xx, yy, 0, xx, yy, r * 5.5);
+      g.addColorStop(0, `rgba(197,212,255,${o})`);
+      g.addColorStop(1, "rgba(197,212,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(xx, yy, r * 5.5, 0, 6.2832); ctx.fill();
+    }
+  }
+  // A single raking light pass, used to punctuate a reveal.
+  if (opts.sweep !== undefined && opts.sweep > 0 && opts.sweep < 1) {
+    const x = lerp(-700, 2620, opts.sweep);
+    const g = ctx.createLinearGradient(x - 420, 0, x + 420, 1080);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.5, `rgba(205,220,255,${0.14 * Math.sin(opts.sweep * Math.PI)})`);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 1920, 1080);
+  }
+}
+
+/* ============================================================ scenes */
+/* Each scene owns a <div>, builds its DOM once, and exposes draw(t). */
+
+const SCENES = {};
+function defineScene(name, dur, build) {
+  const el = document.createElement("div");
+  el.className = "scene";
+  layers.appendChild(el);
+  const draw = build(el);
+  SCENES[name] = { el, dur, draw };
+}
+
+/* ---------------------------------------------------------- 1 intro */
+defineScene("intro", 11, (el) => {
+  el.innerHTML = `
+    <div class="center">
+      <div id="i-logo" style="margin-bottom:46px"></div>
+      <div id="i-word" class="display" style="font-size:132px">
+        Evalu<span style="color:var(--brand-400)">.</span>
+      </div>
+      <div id="i-rule" style="height:2px;width:0;margin:40px 0 34px;
+           background:linear-gradient(90deg,transparent,var(--brand-400),transparent)"></div>
+      <div id="i-tag" class="display" style="font-size:62px;font-weight:600">
+        <span class="grad">Mark a paper in minutes, not evenings.</span>
+      </div>
+      <div id="i-sub" class="sub" style="font-size:27px;margin-top:30px;letter-spacing:.01em">
+        AI-assisted evaluation of handwritten answer sheets — हिन्दी and English
+      </div>
+    </div>`;
+  const logo = el.querySelector("#i-logo"), word = el.querySelector("#i-word");
+  const rule = el.querySelector("#i-rule"), tag = el.querySelector("#i-tag");
+  const sub = el.querySelector("#i-sub");
+
+  return (t) => {
+    const dr = outCubic(span(t, 0.55, 2.0));
+    const sp = outBack(span(t, 1.7, 2.5));
+    const lin = outQuint(span(t, 0.15, 1.6));
+    logo.innerHTML = logoSVG({ size: 158, draw: dr, spark: clamp(sp) });
+    logo.style.opacity = lin;
+    logo.style.transform = `translateY(${lerp(44, 0, lin)}px) scale(${lerp(.84, 1, lin)})`;
+
+    const w = outQuint(span(t, 1.35, 2.9));
+    word.style.opacity = w;
+    word.style.transform = `translateY(${lerp(34, 0, w)}px)`;
+    word.style.letterSpacing = `${lerp(0.14, -0.025, w)}em`;
+
+    rule.style.width = `${outQuint(span(t, 2.6, 3.9)) * 560}px`;
+    rule.style.opacity = band(t, 2.6, 3.4, 9.6, 10.9);
+
+    const g = outQuint(span(t, 3.1, 4.9));
+    tag.style.opacity = g * band(t, 0, .01, 9.8, 10.9);
+    tag.style.transform = `translateY(${lerp(30, 0, g)}px)`;
+    // A slow push-in across the whole scene: cinematic, never distracting.
+    tag.style.filter = `blur(${lerp(9, 0, g)}px)`;
+
+    const s = outQuint(span(t, 4.4, 6.0));
+    sub.style.opacity = s * 1 * band(t, 0, .01, 9.8, 10.8);
+    sub.style.transform = `translateY(${lerp(22, 0, s)}px)`;
+
+    const push = lerp(1.0, 1.065, inOutCubic(span(t, 0, 11)));
+    const out = 1 - span(t, 10.2, 11);
+    el.style.transform = `scale(${push})`;
+    el.style.opacity = out;
+
+    paintBackground(t);
+    paintFX(t, { particles: 1, sweep: span(t, 2.0, 3.6) });
+  };
+});
+
+/* -------------------------------------------------------- 2 problem */
+/**
+ * The three costs of marking by hand, taken verbatim from the product's
+ * own homepage rather than invented for the film.
+ */
+defineScene("problem", 18, (el) => {
+  const stats = [
+    ["4–6 hrs", "per batch of scripts", "An evening's work, repeated every assessment."],
+    ["Drifts", "between the 1st and the 50th", "The same answer scores differently at 9pm than at 2pm."],
+    ["Thin", "feedback per student", "A number and a tick is what time allows."],
+  ];
+  el.innerHTML = `
+    <div class="center">
+      <div id="p-kick" class="kicker" style="margin-bottom:34px">The problem</div>
+      <div id="p-head" class="display" style="font-size:72px;max-width:1360px">
+        The problem isn’t that teachers mark badly.<br>
+        <span style="color:var(--ink-300)">It’s that marking doesn’t scale.</span>
+      </div>
+      <div id="p-cards" style="display:flex;gap:30px;margin-top:84px">
+        ${stats.map(([a, b, c]) => `
+          <div class="p-card" style="width:420px;padding:42px 38px;text-align:left;
+               border-radius:26px;background:rgba(255,255,255,.065);
+               border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(14px)">
+            <div class="display" style="font-size:62px">${a}</div>
+            <div style="font-size:19px;font-weight:600;color:var(--brand-300);
+                 margin-top:10px;letter-spacing:.04em">${b}</div>
+            <div class="sub" style="font-size:21px;line-height:1.5;margin-top:20px">${c}</div>
+          </div>`).join("")}
+      </div>
+      <div id="p-turn" class="display" style="position:absolute;font-size:80px;max-width:1500px">
+        <span class="grad">The AI proposes.<br>The teacher decides.</span>
+      </div>
+    </div>`;
+  const kick = el.querySelector("#p-kick"), head = el.querySelector("#p-head");
+  const cards = [...el.querySelectorAll(".p-card")], wrap = el.querySelector("#p-cards");
+  const turn = el.querySelector("#p-turn");
+
+  return (t) => {
+    const k = outCubic(span(t, 0.3, 1.3));
+    kick.style.opacity = k * band(t, 0, .01, 11.0, 12.0);
+    kick.style.letterSpacing = `${lerp(.5, .22, k)}em`;
+
+    const h = outQuint(span(t, 0.7, 2.4));
+    head.style.opacity = h * band(t, 0, .01, 11.0, 12.1);
+    head.style.transform = `translateY(${lerp(38, 0, h)}px)`;
+
+    cards.forEach((c, i) => {
+      const a = outQuint(span(t, 2.4 + i * 0.4, 4.0 + i * 0.4));
+      const o = band(t, 2.4 + i * 0.4, 3.6 + i * 0.4, 11.0 + i * 0.12, 12.2 + i * 0.12);
+      c.style.opacity = o;
+      c.style.transform = `translateY(${lerp(56, 0, a)}px) scale(${lerp(.95, 1, a)})`;
+    });
+    wrap.style.opacity = 1;
+
+    // The turn: the problem recedes, the product's principle lands.
+    const u = outQuint(span(t, 12.1, 14.2));
+    turn.style.opacity = u * (1 - span(t, 17.1, 18));
+    turn.style.transform = `translateY(${lerp(44, 0, u)}px) scale(${lerp(.96, 1, u)})`;
+
+    el.style.transform = `scale(${lerp(1, 1.035, inOutCubic(span(t, 0, 18)))})`;
+    el.style.opacity = Math.min(span(t, 0, .4), 1 - span(t, 17.4, 18));
+    paintBackground(t + 40);
+    paintFX(t + 40, { particles: .85, sweep: span(t, 11.6, 13.4) });
+  };
+});
+
+/* ------------------------------------------------------ title cards */
+/**
+ * The chapter markers between footage. One builder, nine instances —
+ * identical motion so the film has a steady pulse.
+ */
+function defineTitle(name, index, kicker, title, sub) {
+  defineScene(name, 3.0, (el) => {
+    el.innerHTML = `
+      <div class="center">
+        <div style="display:flex;align-items:center;gap:22px;margin-bottom:30px">
+          <div class="t-num display" style="font-size:26px;color:var(--brand-400)">
+            ${String(index).padStart(2, "0")}
+          </div>
+          <div class="t-bar" style="height:1px;width:0;background:var(--brand-400);opacity:.6"></div>
+          <div class="t-kick kicker" style="font-size:20px">${kicker}</div>
+        </div>
+        <div class="t-title display" style="font-size:94px;max-width:1500px">${title}</div>
+        <div class="t-sub sub" style="font-size:30px;margin-top:26px;max-width:1180px;line-height:1.45">${sub}</div>
+      </div>`;
+    const num = el.querySelector(".t-num"), bar = el.querySelector(".t-bar");
+    const kick = el.querySelector(".t-kick"), ttl = el.querySelector(".t-title");
+    const sb = el.querySelector(".t-sub");
+
+    return (t) => {
+      const io = band(t, 0, 0.5, 2.5, 3.0);
+      const a = outQuint(span(t, 0.08, 1.0));
+      const b = outQuint(span(t, 0.26, 1.35));
+      num.style.opacity = io;
+      bar.style.width = `${a * 120}px`;
+      kick.style.opacity = io;
+      kick.style.transform = `translateX(${lerp(-18, 0, a)}px)`;
+      ttl.style.opacity = io;
+      ttl.style.transform = `translateY(${lerp(42, 0, b)}px)`;
+      ttl.style.filter = `blur(${lerp(10, 0, b)}px)`;
+      const c = outQuint(span(t, 0.5, 1.6));
+      sb.style.opacity = io * 0.92;
+      sb.style.transform = `translateY(${lerp(26, 0, c)}px)`;
+
+      el.style.transform = `scale(${lerp(1.0, 1.045, inOutCubic(span(t, 0, 3)))})`;
+      paintBackground(t + index * 23);
+      paintFX(t + index * 23, { particles: .7, sweep: span(t, 0.1, 1.5) });
+    };
+  });
+}
+
+defineTitle("t1", 1, "Chapter one", "One account.<br>One way in.",
+  "Teaching staff only. No student, coordinator or administrator logins — and data cannot cross colleges.");
+defineTitle("t2", 2, "Chapter two", "One file, or two.",
+  "A question paper and a script, or a single PDF holding both. Hindi, English, handwritten or printed.");
+defineTitle("t3", 3, "Chapter three", "Watch it read.",
+  "Real progress, in the real unit of work — not a spinner over a blank screen.");
+defineTitle("t4", 4, "Chapter four", "It shows its working.",
+  "Every mark lists the points the answer had to make, and quotes the words that earned each one.");
+defineTitle("t5", 5, "Chapter five", "हिन्दी and English,<br>equally.",
+  "Either language, or both in one answer. Feedback comes back in the language the student wrote in.");
+defineTitle("t6", 6, "Chapter six", "It cannot<br>overrule you.",
+  "Change any mark. The AI's original stays on record — nothing is overwritten, ever.");
+defineTitle("t7", 7, "Chapter seven", "Nothing is final<br>until you approve.",
+  "One button, one gate. There is no code path by which a model publishes a result.");
+defineTitle("t8", 8, "Chapter eight", "Every run, kept.",
+  "Reopen anything marked before, with its marks, its feedback and its approval state.");
+defineTitle("t9", 9, "Chapter nine", "And on a phone.",
+  "The same product at 390px — 44px touch targets, no horizontal scroll, nothing dropped.");
+
+/* ------------------------------------------------------- 5 workflow */
+defineScene("workflow", 17, (el) => {
+  const steps = [
+    ["01", "Upload", "A paper and a script,<br>or one file with both"],
+    ["02", "Read", "Pages transcribed in batches,<br>the original never modified"],
+    ["03", "Mark", "Each answer against its question,<br>point by point, with evidence"],
+    ["04", "Review", "Change anything wrong;<br>the AI's figure stays on file"],
+    ["05", "Approve", "The gate. Marks become final<br>and are recorded with your name"],
+  ];
+  el.innerHTML = `
+    <div class="center">
+      <div id="w-kick" class="kicker" style="margin-bottom:26px">End to end</div>
+      <div id="w-head" class="display" style="font-size:72px;margin-bottom:76px">
+        Five steps, <span class="grad">one evening saved.</span>
+      </div>
+      <div style="position:relative;display:flex;align-items:flex-start;gap:0">
+        <div id="w-line" style="position:absolute;top:46px;left:96px;height:2px;width:0;
+             background:linear-gradient(90deg,var(--brand-500),var(--brand-300))"></div>
+        ${steps.map(([n, ttl, body]) => `
+          <div class="w-step" style="width:324px;text-align:center;position:relative">
+            <div class="w-dot" style="width:92px;height:92px;margin:0 auto;border-radius:50%;
+                 display:flex;align-items:center;justify-content:center;
+                 background:rgba(10,18,38,.9);border:2px solid var(--brand-500);
+                 font-family:Poppins;font-weight:700;font-size:30px;color:#fff;
+                 box-shadow:0 0 0 0 rgba(76,108,245,.5)">${n}</div>
+            <div class="display" style="font-size:36px;margin-top:26px">${ttl}</div>
+            <div class="sub" style="font-size:19px;line-height:1.5;margin-top:14px;padding:0 18px">${body}</div>
+          </div>`).join("")}
+      </div>
+    </div>`;
+  const kick = el.querySelector("#w-kick"), head = el.querySelector("#w-head");
+  const line = el.querySelector("#w-line");
+  const stepEls = [...el.querySelectorAll(".w-step")];
+  const dots = [...el.querySelectorAll(".w-dot")];
+
+  return (t) => {
+    const fade = Math.min(span(t, 0, .45), 1 - span(t, 16.3, 17));
+    const k = outCubic(span(t, 0.2, 1.1));
+    kick.style.opacity = k; kick.style.letterSpacing = `${lerp(.5, .22, k)}em`;
+    const h = outQuint(span(t, 0.5, 2.1));
+    head.style.opacity = h; head.style.transform = `translateY(${lerp(34, 0, h)}px)`;
+
+    line.style.width = `${outCubic(span(t, 2.2, 10.5)) * 1296}px`;
+
+    stepEls.forEach((s, i) => {
+      const a = outQuint(span(t, 2.3 + i * 1.55, 3.9 + i * 1.55));
+      s.style.opacity = a;
+      s.style.transform = `translateY(${lerp(40, 0, a)}px)`;
+      // Each dot flares as its step arrives, then settles.
+      const pulse = band(t, 2.3 + i * 1.55, 3.0 + i * 1.55, 3.6 + i * 1.55, 4.8 + i * 1.55);
+      dots[i].style.boxShadow = `0 0 ${lerp(0, 46, pulse)}px ${lerp(0, 8, pulse)}px rgba(76,108,245,${lerp(0, .55, pulse)})`;
+      dots[i].style.background = pulse > .35 ? "rgba(76,108,245,.9)" : "rgba(10,18,38,.9)";
+    });
+
+    el.style.opacity = fade;
+    el.style.transform = `scale(${lerp(1, 1.03, inOutCubic(span(t, 0, 17)))})`;
+    paintBackground(t + 120);
+    paintFX(t + 120, { particles: .75 });
+  };
+});
+
+/* -------------------------------------------------------- 6 closing */
+defineScene("closing", 17, (el) => {
+  const benefits = [
+    "Every mark carries the evidence behind it",
+    "Hindi and English marked the same way",
+    "The original scan is never modified",
+    "Nothing reaches a student without a teacher approving it",
+  ];
+  el.innerHTML = `
+    <div class="center">
+      <div id="c-logo" style="margin-bottom:40px"></div>
+      <div id="c-word" class="display" style="font-size:104px">
+        Evalu<span style="color:var(--brand-400)">.</span>
+      </div>
+      <div id="c-list" style="margin-top:58px;display:flex;flex-direction:column;gap:20px">
+        ${benefits.map((b) => `
+          <div class="c-item" style="display:flex;align-items:center;gap:18px;
+               font-size:28px;color:rgba(255,255,255,.84)">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#7288fb"
+                 stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m4 12.5 5 5L20 6.5"/></svg>
+            <span>${b}</span>
+          </div>`).join("")}
+      </div>
+      <div id="c-cta" class="display" style="font-size:62px;margin-top:74px">
+        <span class="grad">Mark your next paper tonight.</span>
+      </div>
+      <div id="c-foot" class="sub" style="font-size:24px;margin-top:30px;letter-spacing:.04em">
+        The AI proposes · The teacher decides
+      </div>
+    </div>`;
+  const logo = el.querySelector("#c-logo"), word = el.querySelector("#c-word");
+  const items = [...el.querySelectorAll(".c-item")];
+  const cta = el.querySelector("#c-cta"), foot = el.querySelector("#c-foot");
+
+  return (t) => {
+    const l = outQuint(span(t, 0.2, 1.8));
+    logo.innerHTML = logoSVG({ size: 132, draw: outCubic(span(t, 0.5, 1.9)), spark: clamp(outBack(span(t, 1.4, 2.2))) });
+    logo.style.opacity = l;
+    logo.style.transform = `scale(${lerp(.86, 1, l)})`;
+
+    const w = outQuint(span(t, 0.7, 2.3));
+    word.style.opacity = w; word.style.transform = `translateY(${lerp(26, 0, w)}px)`;
+
+    items.forEach((it, i) => {
+      const a = outQuint(span(t, 2.3 + i * 0.52, 3.5 + i * 0.52));
+      it.style.opacity = a * 1;
+      it.style.transform = `translateX(${lerp(-26, 0, a)}px)`;
+    });
+
+    const c = outQuint(span(t, 5.4, 7.4));
+    cta.style.opacity = c; cta.style.transform = `translateY(${lerp(30, 0, c)}px)`;
+    cta.style.filter = `blur(${lerp(8, 0, c)}px)`;
+
+    const f = outQuint(span(t, 6.6, 8.4));
+    foot.style.opacity = f * .95;
+
+    // Hold, then a slow fade to black.
+    const out = 1 - span(t, 14.6, 17);
+    el.style.opacity = Math.min(span(t, 0, .4), out);
+    el.style.transform = `scale(${lerp(1, 1.05, inOutCubic(span(t, 0, 17)))})`;
+    paintBackground(t + 200);
+    paintFX(t + 200, { particles: 1, sweep: span(t, 5.0, 6.8) });
+  };
+});
+
+/* ------------------------------------------------------- the driver */
+let current = null;
+
+window.setScene = function (name) {
+  for (const k in SCENES) SCENES[k].el.classList.toggle("on", k === name);
+  current = SCENES[name];
+  return current ? current.dur : 0;
+};
+window.seek = function (t) {
+  if (!current) return;
+  current.draw(t);
+};
+window.sceneList = () =>
+  Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.dur]));
+
+/* Film grain, generated once, deterministically. */
+(function grainTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 180;
+  const g = c.getContext("2d");
+  const img = g.createImageData(180, 180);
+  const r = rand(991);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 150 + r() * 105;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  document.documentElement.style.setProperty("--grain", `url(${c.toDataURL()})`);
+})();
+
+window.ready = (async () => { await document.fonts.ready; return true; })();
+</script>
+</body>
+</html>

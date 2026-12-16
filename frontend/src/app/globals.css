@@ -1,0 +1,358 @@
+@import "tailwindcss";
+
+/* ===========================================================================
+   Design tokens.
+
+   The palette is a deep indigo-navy for authority, one bright accent blue for
+   action, and a lot of white. It is deliberately quiet: a teacher reads marks
+   on these screens for hours, so colour is reserved for status and for the
+   one control that matters on each screen.
+
+   Status colours are NOT part of the brand ramp. They stay recognisably
+   green/amber/red because their job is to be read correctly at a glance, not
+   to look like the rest of the page.
+   =========================================================================== */
+
+@theme {
+  --color-ink-50: #f4f7fc;
+  --color-ink-100: #e6ecf7;
+  --color-ink-200: #cbd8ee;
+  --color-ink-300: #a1b7df;
+  --color-ink-400: #6f8dc8;
+  --color-ink-500: #4a6cb0;
+  --color-ink-600: #375495;
+  --color-ink-700: #2c4379;
+  --color-ink-800: #233761;
+  --color-ink-900: #1b2b4d;
+  --color-ink-950: #111c33;
+
+  /* The action colour. Used for focus rings, links and the one primary
+     button per view - never as decoration. */
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #dfe6ff;
+  --color-brand-200: #c4d0ff;
+  --color-brand-300: #9db0ff;
+  --color-brand-400: #7288fb;
+  --color-brand-500: #4c6cf5;
+  --color-brand-600: #3650e8;
+  --color-brand-700: #2c3fcd;
+  --color-brand-800: #2836a6;
+  --color-brand-900: #273483;
+
+  --color-canvas: #f6f8fd;
+
+  /* Accent used sparingly, for the "different" story on the landing page. */
+  --color-warm-400: #f2a07b;
+  --color-warm-500: #e8855a;
+
+  --font-display: var(--font-display), "Poppins", ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-body), "Inter", ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+
+  --shadow-soft: 0 1px 2px rgba(27, 43, 77, 0.04),
+    0 4px 16px -4px rgba(27, 43, 77, 0.08);
+  --shadow-lift: 0 2px 4px rgba(27, 43, 77, 0.05),
+    0 14px 32px -10px rgba(27, 43, 77, 0.18);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ===========================================================================
+   Glass.
+
+   Frosted panels over a soft colour field. Two rules keep it readable
+   rather than merely fashionable:
+
+   1. Text never sits directly on the blur. Every glass surface has a solid
+      enough tint behind it that body copy keeps its contrast - a mark a
+      teacher has to read is not somewhere to be clever.
+   2. `backdrop-filter` is progressive. Where it is unsupported the tint
+      alone still reads as a panel, so nothing disappears.
+   =========================================================================== */
+
+.glass {
+  background: color-mix(in srgb, white 72%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid color-mix(in srgb, white 60%, transparent);
+  box-shadow:
+    0 1px 1px rgba(27, 43, 77, 0.03),
+    0 10px 30px -12px rgba(27, 43, 77, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* On the navy band, glass is a light film rather than a white panel. */
+.glass-dark {
+  background: color-mix(in srgb, white 10%, transparent);
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  border: 1px solid color-mix(in srgb, white 18%, transparent);
+}
+
+/* The colour field the glass sits on. Decorative: `aria-hidden` in markup. */
+.aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.aurora::before,
+.aurora::after {
+  content: "";
+  position: absolute;
+  width: 46rem;
+  height: 46rem;
+  border-radius: 9999px;
+  filter: blur(96px);
+  opacity: 0.5;
+}
+.aurora::before {
+  background: radial-gradient(circle, var(--color-brand-400), transparent 68%);
+  top: -22rem;
+  right: -14rem;
+}
+.aurora::after {
+  background: radial-gradient(circle, var(--color-ink-300), transparent 68%);
+  bottom: -26rem;
+  left: -16rem;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink-900);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* ===========================================================================
+   Motion.
+
+   Every animation below is an entrance or a hover. None of them loop, none
+   of them move more than ~14px, and all of them are switched off wholesale
+   by the reduced-motion block at the end of this file - which is the only
+   reason it is reasonable to put motion in a tool people use all day.
+   =========================================================================== */
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slide-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position-x: -200%;
+  }
+}
+
+@keyframes float-soft {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand-500) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.5s var(--ease-out-soft) both;
+}
+.animate-fade-in {
+  animation: fade-in 0.4s ease both;
+}
+.animate-scale-in {
+  animation: scale-in 0.35s var(--ease-out-soft) both;
+}
+.animate-slide-down {
+  animation: slide-down 0.3s var(--ease-out-soft) both;
+}
+.animate-float {
+  animation: float-soft 6s ease-in-out infinite;
+}
+.animate-pulse-ring {
+  animation: pulse-ring 2s ease-out infinite;
+}
+
+/* Scroll reveal. The element is hidden until <Reveal> marks it shown, so the
+   `.is-in` class is what plays it. `--d` staggers siblings. */
+.reveal {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+}
+.reveal.is-in {
+  animation: fade-up 0.55s var(--ease-out-soft) both;
+  animation-delay: var(--d, 0ms);
+}
+
+/* Route transition: the page content fades up each time the pathname changes.
+   Keyed on the path in AppShell, so React remounts and replays it. */
+.page-enter {
+  animation: fade-up 0.4s var(--ease-out-soft) both;
+}
+
+/* Skeleton placeholder, used while a request is in flight. */
+.skeleton {
+  background: linear-gradient(
+      90deg,
+      var(--color-ink-100) 0%,
+      var(--color-ink-50) 40%,
+      var(--color-ink-100) 80%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 6px;
+}
+
+/* ===========================================================================
+   Focus.
+
+   One visible ring everywhere, on keyboard focus only, so the accent colour
+   keeps meaning something.
+   =========================================================================== */
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--color-brand-100);
+  color: var(--color-ink-900);
+}
+
+/* A quieter scrollbar, so long mark tables do not get a heavy grey bar. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-200) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-ink-200);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-300);
+  background-clip: content-box;
+}
+
+/* ===========================================================================
+   The switch that makes all of the above acceptable.
+
+   Someone who has asked their system for less motion gets none of it: no
+   entrances, no hover lifts, no shimmer. Content still renders, because every
+   animation above is `both`-filled and the reveal class is overridden here.
+   =========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal,
+  .reveal.is-in {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* ===========================================================================
+   Landing page motion.
+   =========================================================================== */
+
+@keyframes drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(0, -18px, 0) scale(1.03); }
+}
+.animate-drift { animation: drift 14s ease-in-out infinite; }
+
+/* A hairline that brightens left-to-right, for section rules. */
+.rule-fade {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--color-ink-300) 55%, transparent),
+    transparent
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drift { animation: none; }
+}

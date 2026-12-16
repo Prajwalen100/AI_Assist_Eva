@@ -1,0 +1,40 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Local storage / artifacts
+storage/
+!storage/.gitkeep
+# The development SQLite database the test suite and `make api` fall back to.
+# Real deployments use PostgreSQL; this file is scratch.
+*.db
+*.db-journal
+*.sqlite3
+tmp/
+*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

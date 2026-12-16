@@ -1,0 +1,14 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://127.0.0.1:3000",
+      "localStorage": [
+        {
+          "name": "exameval.token",
+          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJlMTk2NGEwMC0zMzlmLTRiZTYtYTE5Ni01MmJiYTlhMWEwZGMiLCJlbWFpbCI6InRlYWNoZXJAZGVtby1jb2xsZWdlLmV4YW1wbGUiLCJyb2xlIjoidGVhY2hlciIsImNvbGxlZ2VfaWQiOiI4Y2QxYmM2NC05MGU2LTQxOGEtYWRlNS1lNWZmMzYyMjNkYmUiLCJpYXQiOjE3OTc0MDE4NjUsImV4cCI6MTc5NzQ0NTA2NSwianRpIjoiNGQwMzliYmYtZmFiNi00OWY5LWJkNzUtMmM3MjBlZDQzZmZiIiwidHlwIjoiYWNjZXNzIn0.1F6liGKcVkHT9F0sBwdReUjG00cmH1lsYT_ophkogZ8"
+        }
+      ]
+    }
+  ]
+}

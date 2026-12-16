@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: Poppins; font-weight: 700; src: url(fonts/poppins-700.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: Poppins; font-weight: 600; src: url(fonts/poppins-600.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: Inter; font-weight: 100 900; src: url(fonts/inter.woff2) format("woff2"); font-display: block; }
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:1920px; height:1080px; background:transparent; }
+body { font-family: Inter, system-ui, sans-serif; }
+/* Bottom-left lower third. Sits over the app's own empty gutter rather
+   than over anything a viewer needs to read. */
+#c {
+  position:absolute; left:84px; bottom:80px; max-width:1180px;
+  padding:30px 42px 32px; border-radius:24px;
+  background:linear-gradient(135deg, rgba(10,18,38,.93), rgba(17,28,51,.88));
+  border:1px solid rgba(157,176,255,.26);
+  box-shadow:0 26px 70px -18px rgba(4,8,20,.72);
+  border-left:4px solid #4c6cf5;
+}
+h3 { font-family:Poppins; font-weight:700; font-size:41px; color:#fff;
+     letter-spacing:-.02em; line-height:1.12; }
+p  { font-size:26px; line-height:1.48; color:rgba(255,255,255,.74); margin-top:13px; }
+</style></head><body><div id="c"><h3 id="h"></h3><p id="p"></p></div></body></html>
