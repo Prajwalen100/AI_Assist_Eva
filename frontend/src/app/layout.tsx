@@ -43,10 +43,16 @@ export const metadata: Metadata = {
 /**
  * The API base, normalised.
  *
- * Render's `fromService` hands over a bare hostname ("evalu-api.onrender.com")
- * rather than a URL, and render.yaml has no string interpolation - so the
- * scheme and path have to be added here. Accepting both shapes means the
- * same variable works whether Render filled it in or a human did.
+ * Three shapes are accepted, because three are in use:
+ *   "/api/v1"                    same origin - the single-service image,
+ *                                where next.config.ts proxies to uvicorn
+ *   "evalu-api.onrender.com"     a bare hostname, as Render's `fromService`
+ *                                hands it over; render.yaml cannot
+ *                                interpolate, so the scheme is added here
+ *   "http://127.0.0.1:8000/..."  a full URL, as compose and `next dev` use
+ *
+ * Normalising all three here means the same variable works whether Render
+ * filled it in or a human did.
  */
 function apiBase(): string {
   const raw = (
@@ -54,6 +60,14 @@ function apiBase(): string {
     process.env.NEXT_PUBLIC_API_BASE_URL ??
     "http://127.0.0.1:8000/api/v1"
   ).trim();
+
+  // A root-relative value ("/api/v1") means the API is served from this
+  // same origin, by the reverse proxy in next.config.ts. There is no host
+  // to add, and prefixing a scheme would corrupt it into "https:///api/v1".
+  if (raw.startsWith("/")) {
+    const rel = raw.replace(/\/+$/, "");
+    return rel.endsWith("/api/v1") ? rel : `${rel}/api/v1`;
+  }
 
   // A bare host gets https:// - Render serves nothing over plain http.
   const withScheme = /^https?:\/\//.test(raw) ? raw : `https://${raw}`;
@@ -72,9 +86,8 @@ export default function RootLayout({
 
           This layout is a server component, so `process.env` is read when
           the page is served rather than when it was built. That is what
-          lets one built image be deployed anywhere - on Render the API
-          lives at a different host from the frontend, and baking the URL
-          into the bundle would pin the image to one environment.
+          lets one built image be deployed anywhere - baking the URL into
+          the bundle would pin the image to one environment.
 
           JSON.stringify both escapes the value and quotes it, so a stray
           character in an env var cannot break out of the script.

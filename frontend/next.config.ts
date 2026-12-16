@@ -15,6 +15,26 @@ const nextConfig: NextConfig = {
   // The repository root holds a second lockfile; without this, the build
   // infers the wrong workspace root and warns on every run.
   outputFileTracingRoot: __dirname,
+  /**
+   * Same-origin API proxy, for the single-service deployment.
+   *
+   * The combined image runs uvicorn on 127.0.0.1:8000 and this server on
+   * $PORT, and only this server is published. Forwarding /api/v1 and
+   * /health to the backend means the browser talks to one origin, so CORS
+   * never enters into it and no API hostname has to be configured.
+   *
+   * The port is fixed rather than read from the environment because Next
+   * evaluates rewrites at BUILD time and bakes them into the route
+   * manifest; a runtime value would not be seen. It is container-internal,
+   * so nothing outside depends on it. docker-compose and `next dev` are
+   * unaffected: there the backend is reached by its own URL instead.
+   */
+  async rewrites() {
+    return [
+      { source: "/api/v1/:path*", destination: "http://127.0.0.1:8000/api/v1/:path*" },
+      { source: "/health", destination: "http://127.0.0.1:8000/health" },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {
